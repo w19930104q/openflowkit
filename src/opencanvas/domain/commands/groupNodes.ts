@@ -1,9 +1,10 @@
 import type { BatchDocumentCommand, DocumentCommand } from './types';
 import type { SceneNode, ScenePage } from '../document/types';
-import { unionBounds } from '../geometry/bounds';
-import { buildNodeWorldMatrices, nodeWorldBounds } from '../scene/worldGeometry';
+import { createBounds2d, unionBounds } from '../geometry/bounds';
+import { nodeWorldBounds } from '../scene/worldGeometry';
 import { transformToMatrix } from '../geometry/transform';
-import { applyMatrixToPoint } from '../geometry/matrix';
+import { applyMatrixToPoint, multiplyMatrices, transformBounds } from '../geometry/matrix';
+import { isContainerNodeKind } from '../nodes/containerNodePresentation';
 
 const GROUP_PADDING = 16;
 
@@ -21,6 +22,38 @@ function selectedRootIds(page: ScenePage, nodeIds: readonly string[]): string[] 
   });
 }
 
+export type WrapSelectionReason = 'too-few' | 'mixed-parents' | 'missing-parent' | 'parent-not-container';
+
+export type WrapSelectionResolution =
+  | { readonly status: 'ready'; readonly parentId: string | null; readonly roots: readonly SceneNode[] }
+  | { readonly status: 'refused'; readonly reason: WrapSelectionReason };
+
+/**
+ * A wrap is one sibling operation: the selected roots must share their direct
+ * parent. Selecting an ancestor together with its descendants resolves to the
+ * ancestor root, as marquee/⌘A grouping always did.
+ */
+export function resolveWrapSelection(
+  page: ScenePage,
+  nodeIds: readonly string[],
+  kind: WrapKind,
+): WrapSelectionResolution {
+  const byId = new Map(page.nodes.map((node) => [node.id, node]));
+  const roots = selectedRootIds(page, nodeIds)
+    .map((id) => byId.get(id))
+    .filter((node): node is SceneNode => Boolean(node));
+  if (roots.length < (kind === 'group' ? 2 : 1)) return { status: 'refused', reason: 'too-few' };
+  const parentIds = new Set(roots.map((node) => node.parentId));
+  if (parentIds.size !== 1) return { status: 'refused', reason: 'mixed-parents' };
+  const parentId = [...parentIds][0] ?? null;
+  if (parentId !== null) {
+    const parent = byId.get(parentId);
+    if (!parent) return { status: 'refused', reason: 'missing-parent' };
+    if (!isContainerNodeKind(parent.kind)) return { status: 'refused', reason: 'parent-not-container' };
+  }
+  return { status: 'ready', parentId, roots };
+}
+
 export type WrapKind = 'group' | 'section';
 
 // Sections keep room for their title chip; groups hug their members.
@@ -33,23 +66,25 @@ const WRAP_PADDING: Record<WrapKind, { top: number; side: number; bottom: number
  * ⌘G / ⌘⌥G: wrap the selected top-level nodes in a container sized to their
  * union + padding. A group is invisible (its selection frame is its only
  * chrome); a section draws a titled boundary. Children keep their world
- * position by moving into the container's frame. One batch, one undo.
- * ponytail: top-level nodes only; wrapping inside a container returns null.
- * Convert through the parent's inverse matrix when nesting is needed.
+ * position by moving into the container's frame. The union is measured in the
+ * shared parent's coordinate frame, so the same command wraps page roots or
+ * siblings inside an existing group, section or frame. One batch, one undo.
  */
 export function buildWrapCommand(page: ScenePage, nodeIds: readonly string[], id: string, kind: WrapKind): DocumentCommand | null {
-  const roots = selectedRootIds(page, nodeIds);
-  const nodes = page.nodes.filter((node) => roots.includes(node.id));
-  if (nodes.length < (kind === 'group' ? 2 : 1) || nodes.some((node) => node.parentId !== null)) return null;
+  const resolution = resolveWrapSelection(page, nodeIds, kind);
+  if (resolution.status !== 'ready') return null;
+  const { parentId, roots: nodes } = resolution;
   if (page.nodes.some((node) => node.id === id)) throw new RangeError(`Node "${id}" already exists.`);
-  const matrices = buildNodeWorldMatrices(page);
-  const boxes = nodes.map((node) => nodeWorldBounds(node, matrices.get(node.id)!));
+  // A root's own transform maps its local rectangle into its direct parent's
+  // frame. This stays correct when the node itself is rotated.
+  const boxes = nodes.map((node) =>
+    transformBounds(transformToMatrix(node.transform), createBounds2d(0, 0, node.size.width, node.size.height)));
   const union = boxes.slice(1).reduce(unionBounds, boxes[0]);
   const pad = WRAP_PADDING[kind];
   const origin = { x: union.x - pad.side, y: union.y - pad.top };
   const label = kind === 'group' ? 'Group' : 'Wrap in section';
   const container: SceneNode = {
-    id, kind, parentId: null,
+    id, kind, parentId,
     layerId: nodes[0].layerId,
     zIndex: Math.min(...nodes.map((node) => node.zIndex)),
     transform: { translation: origin, rotationRadians: 0, scale: { x: 1, y: 1 } },
@@ -117,20 +152,33 @@ export function buildGroupCommand(page: ScenePage, nodeIds: readonly string[], g
   return buildWrapCommand(page, nodeIds, groupId, 'group');
 }
 
-/** ⌘⇧G: dissolve every selected top-level group or section; children return to the page. */
+/**
+ * ⌘⇧G: dissolve the selected outer groups or sections. Their direct children
+ * return to the dissolved container's parent, with the container's transform
+ * baked into their local matrix so nested and rotated groups keep geometry.
+ * Selected ancestor/descendant containers dissolve only the outermost selection.
+ */
 export function buildUngroupCommand(page: ScenePage, nodeIds: readonly string[]): BatchDocumentCommand | null {
-  const groups = page.nodes.filter((node) => nodeIds.includes(node.id)
-    && (node.kind === 'group' || node.kind === 'section') && node.parentId === null);
+  const byId = new Map(page.nodes.map((node) => [node.id, node]));
+  const selectedContainers = page.nodes.filter((node) =>
+    nodeIds.includes(node.id) && isContainerNodeKind(node.kind));
+  const selectedIds = new Set(selectedContainers.map((node) => node.id));
+  const groups = selectedContainers.filter((group) => {
+    let parentId = group.parentId;
+    while (parentId) {
+      if (selectedIds.has(parentId)) return false;
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    return true;
+  });
   if (groups.length === 0) return null;
   // Children first, then the groups from the highest index down, so each recorded index still holds.
   const commands: DocumentCommand[] = groups.flatMap((group) => page.nodes.filter((node) => node.parentId === group.id).map((child) => ({
     kind: 'set-node' as const, id: `ungroup-child:${child.id}`, label: 'Ungroup', pageId: page.id, before: child,
     after: {
-      ...child, parentId: null,
-      transform: { ...child.transform, translation: {
-        x: child.transform.translation.x + group.transform.translation.x,
-        y: child.transform.translation.y + group.transform.translation.y,
-      } },
+      ...child,
+      parentId: group.parentId,
+      transform: releaseTransformFromContainer(group, child),
     },
   })));
   for (const group of [...groups].reverse()) {
@@ -140,6 +188,15 @@ export function buildUngroupCommand(page: ScenePage, nodeIds: readonly string[])
     });
   }
   return { kind: 'batch', id: 'ungroup', label: 'Ungroup', commands };
+}
+
+function releaseTransformFromContainer(group: SceneNode, child: SceneNode): SceneNode['transform'] {
+  const composed = multiplyMatrices(transformToMatrix(group.transform), transformToMatrix(child.transform));
+  return {
+    ...child.transform,
+    translation: { x: composed.tx, y: composed.ty },
+    rotationRadians: child.transform.rotationRadians + group.transform.rotationRadians,
+  };
 }
 
 /** Section setting: draw the title chip or not. Groups have no header to toggle. */

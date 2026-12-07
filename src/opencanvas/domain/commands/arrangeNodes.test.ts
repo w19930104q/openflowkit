@@ -6,6 +6,7 @@ import {
   buildAlignCommand, buildDistributeCommand, buildFlipCommand, buildSetTransformCommand, buildStepOrderCommand,
 } from './arrangeNodes';
 import type { ScenePage } from '../document/types';
+import { buildNodeWorldMatrices, nodeWorldCenter } from '../scene/worldGeometry';
 
 function page(): ScenePage {
   return createTestDocument({ nodes: [
@@ -46,6 +47,40 @@ describe('arrange commands', () => {
     expect(a.size.width).toBe(1);
     expect(a.transform.rotationRadians).toBeCloseTo(Math.PI / 2);
     expect(buildSetTransformCommand(p, 'a', {})).toBeNull();
+  });
+
+  it('rotates a nested member through the position panel without moving its world centre', () => {
+    const outer = createTestNode('outer', {
+      kind: 'group',
+      transform: { translation: { x: 120, y: 90 }, rotationRadians: 0, scale: { x: 1, y: 1 } },
+      size: { width: 420, height: 260 },
+      zIndex: 0,
+    });
+    const a = createTestNode('a', {
+      parentId: 'outer',
+      transform: { translation: { x: 24, y: 32 }, rotationRadians: 0, scale: { x: 1, y: 1 } },
+      size: { width: 120, height: 60 },
+      zIndex: 1,
+    });
+    const p = createTestDocument({ nodes: [outer, a] }).pages[0];
+    const beforeMatrices = buildNodeWorldMatrices(p);
+    const beforeCenter = nodeWorldCenter(a, beforeMatrices.get('a')!);
+
+    const command = buildSetTransformCommand(p, 'a', { rotation: 90 })!;
+    const applied = applyDocumentCommand({ ...createEmptyV2Document('d'), pages: [p] }, command);
+    const next = applied.document.pages[0].nodes.find((node) => node.id === 'a')!;
+    const nextMatrices = buildNodeWorldMatrices(applied.document.pages[0]);
+    const nextCenter = nodeWorldCenter(next, nextMatrices.get('a')!);
+
+    expect(next.transform.rotationRadians).toBeCloseTo(Math.PI / 2, 10);
+    expect(nextCenter.x).toBeCloseTo(beforeCenter.x, 8);
+    expect(nextCenter.y).toBeCloseTo(beforeCenter.y, 8);
+    // The position command also refits the direct group and shifts its other
+    // member frame; the edited node's centre still stays at the old world point.
+    expect(next.transform.translation).toEqual({ x: 76, y: 16 });
+    const refitOuter = applied.document.pages[0].nodes.find((node) => node.id === 'outer')!;
+    expect(refitOuter.size.height).toBe(152);
+    expect(refitOuter.size.width).toBeCloseTo(92, 10);
   });
 
   it('steps z-order by one, moving a contiguous block together', () => {

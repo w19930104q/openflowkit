@@ -3,9 +3,16 @@ import type { SceneNode, ScenePage } from '../document/types';
 import { alignNodes, distributeNodes, type AlignMode, type DistributeAxis } from '../transforms/arrangement';
 import { buildNodeStateMap } from '../scene/nodeState';
 import { isBackdropNode } from '../nodes/containerNodePresentation';
-import { buildNodeWorldMatrices, nodeWorldBounds } from '../scene/worldGeometry';
+import {
+  buildNodeWorldMatrices,
+  nodeTranslationForWorldCenter,
+  nodeWorldBounds,
+  nodeWorldCenter,
+} from '../scene/worldGeometry';
 import { unionBounds } from '../geometry/bounds';
 import { areStructurallyEqual } from './equality';
+import { refitGroups } from './groupNodes';
+import { createTransformCommand } from '../transforms/transformSelection';
 
 // Arrange commands for the style bar, keyboard and context menu. Each is one
 // batch per user intent, skips locked nodes and returns null when nothing would change.
@@ -89,21 +96,48 @@ export interface NodeTransformPatch {
   readonly rotation?: number;
 }
 
-/** Position panel: absolute fields for one node; size is clamped to 1px. */
+/**
+ * Position panel: absolute fields for one node; size is clamped to 1px. A
+ * rotation-only commit keeps the node's world centre fixed, including when the
+ * node is nested in a translated or rotated container.
+ */
 export function buildSetTransformCommand(page: ScenePage, nodeId: string, patch: NodeTransformPatch): DocumentCommand | null {
   const before = page.nodes.find((node) => node.id === nodeId);
   if (!before || buildNodeStateMap(page).get(nodeId)?.locked) return null;
   const finite = (value: number | undefined, fallback: number) => (value !== undefined && Number.isFinite(value) ? value : fallback);
+  const nextSize = {
+    width: Math.max(1, finite(patch.width, before.size.width)),
+    height: Math.max(1, finite(patch.height, before.size.height)),
+  };
+  const nextRotation = patch.rotation === undefined
+    ? before.transform.rotationRadians
+    : (patch.rotation * Math.PI) / 180;
+  const explicitX = patch.x !== undefined && Number.isFinite(patch.x);
+  const explicitY = patch.y !== undefined && Number.isFinite(patch.y);
+  let translation = {
+    x: finite(patch.x, before.transform.translation.x),
+    y: finite(patch.y, before.transform.translation.y),
+  };
+  if (patch.rotation !== undefined && !explicitX && !explicitY) {
+    const matrices = buildNodeWorldMatrices(page);
+    const worldCenter = nodeWorldCenter(before, matrices.get(before.id)!);
+    const rotatedBefore = { ...before, size: nextSize };
+    translation = nodeTranslationForWorldCenter(rotatedBefore, matrices, nextRotation, worldCenter);
+  }
   const after: SceneNode = {
     ...before,
     transform: {
       ...before.transform,
-      translation: { x: finite(patch.x, before.transform.translation.x), y: finite(patch.y, before.transform.translation.y) },
-      rotationRadians: patch.rotation === undefined ? before.transform.rotationRadians : (patch.rotation * Math.PI) / 180,
+      translation,
+      rotationRadians: nextRotation,
     },
-    size: { width: Math.max(1, finite(patch.width, before.size.width)), height: Math.max(1, finite(patch.height, before.size.height)) },
+    size: nextSize,
   };
-  return setNodes(page, `set-transform:${nodeId}`, 'Set position', [after]);
+  if (areStructurallyEqual(before, after)) return null;
+  // The position panel is another transform path: a group that hugs members
+  // re-fits in the same undo step, and its siblings compensate so nothing moves.
+  const fitted = refitGroups(page, [before], [after]);
+  return createTransformCommand(page.id, fitted.before, fitted.after, 'Set position', `set-transform:${nodeId}`);
 }
 
 /**

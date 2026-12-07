@@ -2,7 +2,12 @@ import type { DocumentCommand } from '../commands/types';
 import { areStructurallyEqual } from '../commands/equality';
 import type { SceneNode } from '../document/types';
 import { createBounds2d, unionBounds } from '../geometry/bounds';
-import { buildNodeWorldMatrices, nodeWorldBounds, nodeWorldCenter } from '../scene/worldGeometry';
+import {
+  buildNodeWorldMatrices,
+  nodeTranslationForWorldCenter,
+  nodeWorldBounds,
+  nodeWorldCenter,
+} from '../scene/worldGeometry';
 import type { ScenePage } from '../document/types';
 import type { Bounds2d, Point2d } from '../geometry/types';
 import { snapBoundsToObjects } from './objectSnap';
@@ -236,20 +241,12 @@ export function rotateTransform(
     const oldCenter = nodeWorldCenter(node, matrix);
     const nextCenter = rotatePoint(oldCenter, center, delta);
     const rotation = node.transform.rotationRadians + delta;
-    const localCenter = {
-      x: (node.size.width * node.transform.scale.x) / 2,
-      y: (node.size.height * node.transform.scale.y) / 2,
-    };
-    const rotatedOffset = rotatePoint(localCenter, { x: 0, y: 0 }, rotation);
     return {
       ...node,
       transform: {
         ...node.transform,
         rotationRadians: rotation,
-        translation: {
-          x: nextCenter.x - rotatedOffset.x,
-          y: nextCenter.y - rotatedOffset.y,
-        },
+        translation: nodeTranslationForWorldCenter(node, matrices, rotation, nextCenter),
       },
     };
   });

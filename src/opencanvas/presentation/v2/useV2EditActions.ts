@@ -11,7 +11,13 @@ import type { ToastItem } from '../design-system';
 import {
   buildAlignCommand, buildDistributeCommand, buildFlipCommand, buildStepOrderCommand,
 } from '../../domain/commands/arrangeNodes';
-import { buildUngroupCommand, buildWrapCommand, type WrapKind } from '../../domain/commands/groupNodes';
+import {
+  buildUngroupCommand,
+  buildWrapCommand,
+  resolveWrapSelection,
+  type WrapKind,
+  type WrapSelectionReason,
+} from '../../domain/commands/groupNodes';
 import { buildPasteStyleCommand, copyConnectorStyle, copyNodeStyle, type StyleClipboard } from '../../domain/commands/styleClipboard';
 import type { AlignMode, DistributeAxis } from '../../domain/transforms/arrangement';
 import { resolveNodeStyle } from '../../domain/nodes/nodeStyle';
@@ -235,8 +241,16 @@ export function useV2EditActions(options: V2EditActionsOptions) {
   const wrapSelection = (kind: WrapKind) => {
     const page = editablePage();
     if (!page) return;
+    const nodeIds = selectionRef.current.nodeIds;
+    const resolution = resolveWrapSelection(page, nodeIds, kind);
+    if (resolution.status === 'refused') {
+      const message = wrapRefusalMessage(resolution.reason, kind);
+      options.notify({ id: `wrap-refused-${Date.now()}`, tone: 'warning', title: message.title, description: message.description });
+      options.announce(`${message.title}. ${message.description}`);
+      return;
+    }
     const id = options.mintId(kind);
-    const command = buildWrapCommand(page, selectionRef.current.nodeIds, id, kind);
+    const command = buildWrapCommand(page, nodeIds, id, kind);
     if (!command) return;
     options.commit(command);
     options.applySelection(replaceSelection([id]));
@@ -260,6 +274,10 @@ export function useV2EditActions(options: V2EditActionsOptions) {
       const kind = page.nodes.find((node) => node.id === id)?.kind;
       return kind === 'group' || kind === 'section';
     });
+  };
+  const canWrapSelection = (kind: WrapKind) => {
+    const page = pageRef.current;
+    return !!page && resolveWrapSelection(page, selectionRef.current.nodeIds, kind).status === 'ready';
   };
   /** Every selected node is locked: ⌘L would unlock (buildToggleLockCommand locks when any is not). */
   const selectionLocked = () => {
@@ -311,6 +329,26 @@ export function useV2EditActions(options: V2EditActionsOptions) {
     deleteSelection, duplicateSelection, nudgeSelection, reorderSelection, toggleLock,
     alignSelection, distributeSelection, flipSelection,
     copySelection, cutSelection, pasteShapes, pasteKeyPressed, pasteEventArrived, hasClipboard, copyStyle, pasteStyle, toggleTextStyle,
-    groupSelection, wrapInSection, ungroupSelection, canUngroup, selectionLocked,
+    groupSelection, wrapInSection, ungroupSelection, canUngroup, canWrapSelection, selectionLocked,
   };
+}
+
+function wrapRefusalMessage(reason: WrapSelectionReason, kind: WrapKind): { title: string; description: string } {
+  const subject = kind === 'group' ? 'Group' : 'Wrap in section';
+  switch (reason) {
+    case 'too-few':
+      return {
+        title: `${subject} needs ${kind === 'group' ? 'two selected nodes' : 'one selected node'}`,
+        description: 'Select sibling nodes in the canvas or inside the same group, then try again.',
+      };
+    case 'mixed-parents':
+      return {
+        title: `${subject} works only in one container`,
+        description: 'The selection crosses the canvas, groups or frames. Select nodes that share the same parent.',
+      };
+    case 'missing-parent':
+      return { title: `${subject} has no parent container`, description: 'The selected nodes reference a container that is missing. Nothing was changed.' };
+    case 'parent-not-container':
+      return { title: `${subject} needs a container parent`, description: 'The selected nodes share a parent that cannot hold a group. Nothing was changed.' };
+  }
 }

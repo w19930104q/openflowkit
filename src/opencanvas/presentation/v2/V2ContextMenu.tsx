@@ -172,8 +172,8 @@ export function V2ContextMenu(props: V2ContextMenuProps): React.JSX.Element | nu
                   <MenuItem onSelect={() => actions.distributeSelection('vertical')} disabled={!edit || props.selectionCount < 3}>Distribute vertically</MenuItem>
                 </> : null}
             </MenuSubmenu>
-            {many ? <MenuItem onSelect={actions.groupSelection} shortcut={platformKeys('⌘G')} disabled={!edit}>Group</MenuItem> : null}
-            <MenuItem onSelect={actions.wrapInSection} shortcut={platformKeys('⌘⌥G')} disabled={!edit}>Wrap in section</MenuItem>
+            {many ? <MenuItem onSelect={actions.groupSelection} shortcut={platformKeys('⌘G')} disabled={!edit || !actions.canWrapSelection('group')}>Group</MenuItem> : null}
+            <MenuItem onSelect={actions.wrapInSection} shortcut={platformKeys('⌘⌥G')} disabled={!edit || !actions.canWrapSelection('section')}>Wrap in section</MenuItem>
             {actions.canUngroup() ? <MenuItem onSelect={actions.ungroupSelection} shortcut={platformKeys('⌘⇧G')} disabled={!edit}>Ungroup</MenuItem> : null}
             <MenuSeparator />
             <MenuItem onSelect={props.onExport}>Export…</MenuItem>

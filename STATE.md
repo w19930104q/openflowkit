@@ -32,6 +32,7 @@ smoke the MCP Worker, push `mcp-vX.Y.Z` (registry), then the app tag `vX.Y.Z` (i
 - Translucent `#rrggbbaa` fills count as opaque for label ink; off-screen comment pins are culled (out of Tab order).
 
 ## Next
+- 2026-12-08 Codex working slice: nested same-parent ⌘G, center-safe Position rotation, explicit mixed-parent refusal and nested Ungroup; `e2e/nested-groups.spec.ts` runs the group → rotate → reject → undo → JSON reopen path.
 - Small follow-ups from the 11-07 review: the code panel's palette picker ignores an `appearance:` line in the text;
   the custom picker could save `#rrggbb` when alpha is ff; CLI `--page` → `start_thread` `pageId`; #104's IME
   `composing()` in six other text fields; comment shortcuts missing from `keyboard-shortcuts.md`; an open comment card

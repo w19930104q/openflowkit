@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { createTestDocument, createTestNode } from '../../testing/builders/documentBuilder';
 import { applyDocumentCommand } from './execute';
 import { createEmptyV2Document } from '../../presentation/v2/v2Document';
-import { buildGroupCommand, buildUngroupCommand, buildWrapCommand, refitGroups } from './groupNodes';
+import {
+  buildGroupCommand,
+  buildUngroupCommand,
+  buildWrapCommand,
+  refitGroups,
+  resolveWrapSelection,
+} from './groupNodes';
 import { descendantIds } from '../scene/queries';
 import { buildDeleteSelectionCommand, buildDuplicateSelectionCommand } from './sceneEdits';
-import { buildNodeWorldMatrices, nodeWorldBounds } from '../scene/worldGeometry';
+import { buildNodeWorldMatrices, nodeWorldBounds, nodeWorldCenter } from '../scene/worldGeometry';
 import type { ScenePage } from '../document/types';
 
 function page(): ScenePage {
@@ -30,10 +36,79 @@ describe('group / ungroup', () => {
       createTestNode('x', { parentId: 'y' }), createTestNode('y', { parentId: 'x' }),
     ] }).pages[0];
     expect(descendantIds(cyclic, ['x'])).toEqual(['y']);
-    expect(buildGroupCommand(grouped, ['a', 'b'], 'g2')).toBeNull(); // nested: not supported
+    expect(buildGroupCommand(grouped, ['a', 'b'], 'g2')?.kind).toBe('batch');
     const ungrouped = run(grouped, buildUngroupCommand(grouped, ['g'])).document.pages[0];
     expect(ungrouped.nodes.map((n) => [n.id, n.parentId])).toEqual([['a', null], ['b', null]]);
     expect(ungrouped.nodes.find((n) => n.id === 'b')!.transform.translation).toEqual({ x: 300, y: 200 });
+  });
+
+  it('wraps siblings inside an existing group without moving their centres and undoes the tree exactly', () => {
+    const outer = run(page(), buildGroupCommand(page(), ['a', 'b'], 'outer')).document.pages[0];
+    const centersBefore = new Map(['a', 'b'].map((id) => {
+      const matrices = buildNodeWorldMatrices(outer);
+      return [id, nodeWorldCenter(outer.nodes.find((node) => node.id === id)!, matrices.get(id)!)];
+    }));
+
+    const nestedCommand = buildGroupCommand(outer, ['a', 'b'], 'inner')!;
+    const nestedApplied = run(outer, nestedCommand);
+    const nested = nestedApplied.document.pages[0];
+    const inner = nested.nodes.find((node) => node.id === 'inner')!;
+    expect(inner).toMatchObject({ kind: 'group', parentId: 'outer' });
+    expect(nested.nodes.filter((node) => node.parentId === 'inner').map((node) => node.id).sort()).toEqual(['a', 'b']);
+
+    const matrices = buildNodeWorldMatrices(nested);
+    for (const id of ['a', 'b']) {
+      const center = nodeWorldCenter(nested.nodes.find((node) => node.id === id)!, matrices.get(id)!);
+      const before = centersBefore.get(id)!;
+      expect(center.x).toBeCloseTo(before.x, 8);
+      expect(center.y).toBeCloseTo(before.y, 8);
+    }
+
+    const undone = applyDocumentCommand(
+      { ...createEmptyV2Document('d'), pages: [nested] },
+      nestedApplied.inverse,
+    ).document.pages[0];
+    expect(undone).toEqual(outer);
+  });
+
+  it('refuses a selection whose roots share different parents', () => {
+    const grouped = run(page(), buildGroupCommand(page(), ['a', 'b'], 'g')).document.pages[0];
+    const crossLayer: ScenePage = {
+      ...grouped,
+      nodes: [...grouped.nodes, createTestNode('c', { transform: { translation: { x: 900, y: 900 }, rotationRadians: 0, scale: { x: 1, y: 1 } } })],
+    };
+    expect(resolveWrapSelection(crossLayer, ['a', 'c'], 'group')).toEqual({ status: 'refused', reason: 'mixed-parents' });
+    expect(buildGroupCommand(crossLayer, ['a', 'c'], 'sub')).toBeNull();
+    expect(resolveWrapSelection(grouped, ['a', 'b'], 'group')).toMatchObject({ status: 'ready', parentId: 'g' });
+  });
+
+  it('ungroups a nested subgroup back into its parent while preserving world centres and one inverse', () => {
+    const outer = run(page(), buildGroupCommand(page(), ['a', 'b'], 'outer')).document.pages[0];
+    const nested = run(outer, buildGroupCommand(outer, ['a', 'b'], 'inner')!).document.pages[0];
+    const centersBefore = new Map(['a', 'b'].map((id) => {
+      const matrices = buildNodeWorldMatrices(nested);
+      return [id, nodeWorldCenter(nested.nodes.find((node) => node.id === id)!, matrices.get(id)!)];
+    }));
+
+    const ungroup = buildUngroupCommand(nested, ['inner'])!;
+    const ungroupApplied = run(nested, ungroup);
+    const released = ungroupApplied.document.pages[0];
+    expect(released.nodes.some((node) => node.id === 'inner')).toBe(false);
+    expect(['a', 'b'].map((id) => released.nodes.find((node) => node.id === id)!.parentId)).toEqual(['outer', 'outer']);
+
+    const matrices = buildNodeWorldMatrices(released);
+    for (const id of ['a', 'b']) {
+      const center = nodeWorldCenter(released.nodes.find((node) => node.id === id)!, matrices.get(id)!);
+      const before = centersBefore.get(id)!;
+      expect(center.x).toBeCloseTo(before.x, 8);
+      expect(center.y).toBeCloseTo(before.y, 8);
+    }
+
+    const undone = applyDocumentCommand(
+      { ...createEmptyV2Document('d'), pages: [released] },
+      ungroupApplied.inverse,
+    ).document.pages[0];
+    expect(undone).toEqual(nested);
   });
   it('ungroups two groups in one step and undoes it', () => {
     const four = createTestDocument({ nodes: ['a', 'b', 'c', 'd'].map((id, index) => createTestNode(id, {

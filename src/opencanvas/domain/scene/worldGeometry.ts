@@ -1,5 +1,5 @@
 import { createBounds2d } from '../geometry/bounds';
-import { applyMatrixToPoint, multiplyMatrices, transformBounds } from '../geometry/matrix';
+import { applyMatrixToPoint, invertMatrix, multiplyMatrices, transformBounds } from '../geometry/matrix';
 import { transformToMatrix } from '../geometry/transform';
 import type { Bounds2d, Matrix2d, Point2d } from '../geometry/types';
 import type { SceneNode, ScenePage } from '../document/types';
@@ -28,4 +28,37 @@ export function nodeWorldBounds(node: SceneNode, worldMatrix: Matrix2d): Bounds2
 
 export function nodeWorldCenter(node: SceneNode, worldMatrix: Matrix2d): Point2d {
   return applyMatrixToPoint(worldMatrix, { x: node.size.width / 2, y: node.size.height / 2 });
+}
+
+/**
+ * The parent-local translation that puts `rotationRadians` around the same
+ * world centre. Reparenting and nested containers make the old "subtract the
+ * rotated local offset from the world centre" formula wrong: the translation
+ * is expressed in the direct parent's coordinate frame.
+ */
+export function nodeTranslationForWorldCenter(
+  node: SceneNode,
+  matrices: ReadonlyMap<string, Matrix2d>,
+  rotationRadians: number,
+  worldCenter: Point2d,
+): Point2d {
+  const parentMatrix = node.parentId ? matrices.get(node.parentId) : undefined;
+  const parentInverse = parentMatrix ? invertMatrix(parentMatrix) : null;
+  const centerInParent = parentInverse
+    ? applyMatrixToPoint(parentInverse, worldCenter)
+    : worldCenter;
+  const linear = transformToMatrix({
+    translation: { x: 0, y: 0 },
+    rotationRadians,
+    scale: node.transform.scale,
+  });
+  const localCenter = {
+    x: (node.size.width * node.transform.scale.x) / 2,
+    y: (node.size.height * node.transform.scale.y) / 2,
+  };
+  const rotatedCenterOffset = applyMatrixToPoint(linear, localCenter);
+  return {
+    x: centerInParent.x - rotatedCenterOffset.x,
+    y: centerInParent.y - rotatedCenterOffset.y,
+  };
 }

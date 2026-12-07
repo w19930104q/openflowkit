@@ -9,6 +9,10 @@ separately; its changes are listed under *For developers* in each release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Grouping now works inside an existing group.** Select sibling nodes in the same canvas, group, section or frame and press **⌘G** to create a nested subgroup without moving their centers; connectors stay bound to their endpoints. Mixed-parent selections are refused with an explicit message instead of silently doing nothing, and undo restores the original tree and transforms. Rotating a nested member from the Position panel keeps its world center fixed, and nested Ungroup returns members to their original parent.
+
 ## [2.2.0] — 2026-11-07
 
 ### Highlights
