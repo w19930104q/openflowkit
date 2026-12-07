@@ -15,6 +15,7 @@ import { refitIconCard } from '../nodes/iconCardLayout';
 import { resolveNodeStyle, type NodeStyle } from '../nodes/nodeStyle';
 import { descendantIds } from '../scene/queries';
 import { buildNodeStateMap } from '../scene/nodeState';
+import { assertDeleteSelectionAllowed } from '../scene/lockGuard';
 import type {
   ConnectorEndpoint,
   ConnectorRouteKind,
@@ -139,19 +140,6 @@ function removeNodeCommands(
     }));
 }
 
-function attachedConnectorIds(page: ScenePage, nodeIds: ReadonlySet<string>): Set<string> {
-  const attached = new Set<string>();
-  for (const connector of page.connectors) {
-    if (
-      (connector.source.nodeId && nodeIds.has(connector.source.nodeId)) ||
-      (connector.target.nodeId && nodeIds.has(connector.target.nodeId))
-    ) {
-      attached.add(connector.id);
-    }
-  }
-  return attached;
-}
-
 function removeConnectorCommands(
   page: ScenePage,
   connectorIds: ReadonlySet<string>
@@ -170,17 +158,17 @@ function removeConnectorCommands(
     }));
 }
 
-// Delete removes nodes plus connectors attached only to deleted nodes (I-09
-// basic); surviving connectors keep their other endpoint. Undo restores all.
+// Delete removes nodes plus connectors attached to deleted nodes. The lock guard
+// makes a mixed selection atomic: one protected node, descendant, layer or
+// incident relation refuses the whole batch instead of deleting around it.
 export function buildDeleteSelectionCommand(
   page: ScenePage,
   nodeIds: readonly string[],
   connectorIds: readonly string[]
 ): BatchDocumentCommand {
-  // A container takes its children with it; a dangling parentId is never stored.
-  const nodes = new Set([...nodeIds, ...descendantIds(page, nodeIds)]);
-  const connectors = new Set(connectorIds);
-  for (const attached of attachedConnectorIds(page, nodes)) connectors.add(attached);
+  const plan = assertDeleteSelectionAllowed(page, nodeIds, connectorIds);
+  const nodes = plan.nodeIds;
+  const connectors = plan.connectorIds;
   const commands: DocumentCommand[] = [
     ...removeConnectorCommands(page, connectors),
     ...removeNodeCommands(page, nodes),

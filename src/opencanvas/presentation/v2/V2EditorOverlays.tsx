@@ -1,11 +1,12 @@
 import { clearSelection, replaceSelection, toggleSelection, type CanvasSelection } from '../../application/selection/selection';
 import type { useDocumentSession } from '../../application/session/useDocumentSession';
 import { buildConnectorObjectAction } from '../../application/active-document/connectorActions';
-import { buildDeleteSelectionCommand, buildDuplicateSelectionCommand, buildReorderCommand, buildToggleLockCommand } from '../../domain/commands/sceneEdits';
+import { buildDuplicateSelectionCommand, buildReorderCommand, buildToggleLockCommand } from '../../domain/commands/sceneEdits';
 import { buildStepOrderCommand } from '../../domain/commands/arrangeNodes';
 import { buildLayerMoveCommand } from '../../domain/commands/layerMove';
 import type { DocumentCommand } from '../../domain/commands/types';
 import type { ScenePage } from '../../domain/document/types';
+import { LockedEditError } from '../../domain/scene/lockGuard';
 import { writeAnimateBlock } from '../../../dsl/animate';
 import { Panel, type ToastItem } from '../design-system';
 import { V2AgentPanel } from './V2AgentPanel';
@@ -29,6 +30,7 @@ import type { useV2Panels } from './useV2Panels';
 import type { useV2Proposal } from './useV2Proposal';
 import { mintV2Id } from './v2Document';
 import type { V2TipId } from './v2FeatureTips';
+import { lockedEditToast } from './lockedEditFeedback';
 
 interface OverlaysProps {
   readonly panels: ReturnType<typeof useV2Panels>;
@@ -59,13 +61,14 @@ interface OverlaysProps {
   readonly proposal: ReturnType<typeof useV2Proposal>;
   readonly pushToast: (toast: ToastItem) => void;
   readonly focusCanvas: () => void;
+  readonly deleteNode: (nodeId: string) => boolean;
 }
 
 /** Everything that floats over the canvas beside the workspace panels: shortcuts, find, tips, prompts, animation, chart data, layers, assistant. */
 export function V2EditorOverlays(p: OverlaysProps): React.JSX.Element {
   const {
     panels, find, tips, feedback, transient, code, session, page, viewPage, chartPanelNode, selection, selectedConnectorIds, editLocked, commit,
-    applySelection, applyConnectorSelection, selectNodes, camera, architectureActions, agents, pushToast,
+    applySelection, applyConnectorSelection, selectNodes, camera, architectureActions, agents, pushToast, deleteNode,
   } = p;
   /** The layers tree's row actions; each is one undo step. */
   const runObjectAction = (nodeId: string, action: 'lock' | 'hide' | 'duplicate' | 'delete' | 'rename' | 'front' | 'forward' | 'backward' | 'back') => {
@@ -96,8 +99,21 @@ export function V2EditorOverlays(p: OverlaysProps): React.JSX.Element {
       selectNodes(command.commands.flatMap((item) => item.kind === 'insert-node' && item.node.parentId === node.parentId ? [item.node.id] : []));
     }
     if (action === 'delete') {
-      if (!architectureActions.unplaceSelection([nodeId])) commit(buildDeleteSelectionCommand(page, [nodeId], []));
-      applySelection(clearSelection());
+      let unplaced = false;
+      try {
+        unplaced = architectureActions.unplaceSelection([nodeId]);
+      } catch (error) {
+        if (error instanceof LockedEditError) {
+          pushToast(lockedEditToast(page, error.blocked));
+          return;
+        }
+        throw error;
+      }
+      if (unplaced) {
+        applySelection(clearSelection());
+        return;
+      }
+      if (deleteNode(nodeId)) applySelection(clearSelection());
     }
   };
   return (
@@ -135,7 +151,16 @@ export function V2EditorOverlays(p: OverlaysProps): React.JSX.Element {
           }}
           onConnectorAction={(connectorId, action) => {
             if (editLocked) return;
-            const command = buildConnectorObjectAction(page, connectorId, action, mintV2Id);
+            let command: DocumentCommand | null;
+            try {
+              command = buildConnectorObjectAction(page, connectorId, action, mintV2Id);
+            } catch (error) {
+              if (error instanceof LockedEditError) {
+                pushToast(lockedEditToast(page, error.blocked));
+                return;
+              }
+              throw error;
+            }
             if (!command) return;
             commit(command);
             applySelection(clearSelection());

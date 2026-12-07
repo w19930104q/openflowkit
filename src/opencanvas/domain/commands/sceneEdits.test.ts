@@ -2,7 +2,8 @@ import { applyDocumentCommand } from './execute';
 import type { ScenePage } from '../document/types';
 import { describe, expect, it } from 'vitest';
 import { createEmptyV2Document, createEmptyV2Page, firstV2Page } from '../../presentation/v2/v2Document';
-import { createTestDocument, createTestNode } from '../../testing/builders/documentBuilder';
+import { createTestConnector, createTestDocument, createTestNode } from '../../testing/builders/documentBuilder';
+import { LockedEditError } from '../scene/lockGuard';
 import {
   buildDeleteSelectionCommand,
   buildDuplicateSelectionCommand,
@@ -189,6 +190,54 @@ describe('v2 delete command', () => {
     const undone = applyDocumentCommand(applied.document, applied.inverse);
     expect(undone.document.pages[0].nodes).toHaveLength(2);
     expect(undone.document.pages[0].connectors).toHaveLength(1);
+  });
+
+  it('refuses a mixed batch when an ancestor lock protects a selected child and its relation', () => {
+    const page = createTestDocument({
+      nodes: [
+        createTestNode('group', { kind: 'group', content: { label: 'Group', sectionLocked: true } }),
+        createTestNode('locked-child', { parentId: 'group', content: { label: 'Locked child' } }),
+        createTestNode('free', { content: { label: 'Free' } }),
+      ],
+      connectors: [createTestConnector('relation', 'free', 'locked-child')],
+    }).pages[0]!;
+
+    expect(() => buildDeleteSelectionCommand(page, ['free', 'locked-child'], [])).toThrow(LockedEditError);
+    expect(page.nodes.map((node) => node.id)).toEqual(['group', 'locked-child', 'free']);
+    expect(page.connectors.map((connector) => connector.id)).toEqual(['relation']);
+  });
+
+  it('deletes after the ancestor is unlocked and undo restores the pre-delete protection state', () => {
+    const document = createTestDocument({
+      nodes: [
+        createTestNode('group', { kind: 'group', content: { label: 'Group', sectionLocked: true } }),
+        createTestNode('child', { parentId: 'group' }),
+        createTestNode('free'),
+      ],
+      connectors: [createTestConnector('relation', 'free', 'child')],
+    });
+    const lockedPage = document.pages[0]!;
+    const unlockedDocument = applyDocumentCommand(
+      document,
+      buildToggleLockCommand(lockedPage, ['group'])
+    ).document;
+    const unlockedPage = unlockedDocument.pages[0]!;
+    expect(unlockedPage.nodes.find((node) => node.id === 'group')?.content.sectionLocked).toBe(false);
+
+    const deleteCommand = buildDeleteSelectionCommand(unlockedPage, ['free', 'child'], []);
+    const deleted = applyDocumentCommand(unlockedDocument, deleteCommand);
+    expect(deleted.document.pages[0].nodes.map((node) => node.id)).toEqual(['group']);
+    expect(deleted.document.pages[0].connectors).toEqual([]);
+
+    const undone = applyDocumentCommand(deleted.document, deleted.inverse).document.pages[0];
+    expect(undone.nodes.map((node) => node.id).sort()).toEqual(['child', 'free', 'group']);
+    expect(undone.connectors.map((connector) => connector.id)).toEqual(['relation']);
+    // Undo restores the exact pre-delete snapshot: the group was explicitly unlocked before deletion.
+    expect(undone.nodes.find((node) => node.id === 'group')?.content.sectionLocked).toBe(false);
+
+    const relock = buildToggleLockCommand(undone, ['group']);
+    const relocked = applyDocumentCommand({ ...unlockedDocument, pages: [undone] }, relock).document.pages[0]!;
+    expect(relocked.nodes.find((node) => node.id === 'group')?.content.sectionLocked).toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   createTestNode,
 } from '../../testing/builders/documentBuilder';
 import { buildStyleConnectorCommand } from './styleConnectors';
+import { LockedEditError } from '../scene/lockGuard';
 
 function pageWithEdge() {
   return createTestDocument({
@@ -103,5 +104,35 @@ describe('reverse and label keys', () => {
     expect(command.after.appearance).toMatchObject({
       labelColor: '#ff0000', labelFontSize: 14, cornerRadius: 0, dashPattern: 'dotted', markerEnd: 'cross',
     });
+  });
+
+  it('refuses to reverse a relation attached to a locked ancestor group', () => {
+    const page = createTestDocument({
+      nodes: [
+        createTestNode('group', { kind: 'group', content: { sectionLocked: true } }),
+        createTestNode('a', { parentId: 'group' }),
+        createTestNode('b'),
+      ],
+      connectors: [createTestConnector('edge', 'a', 'b')],
+    }).pages[0];
+
+    expect(() => buildStyleConnectorCommand(page, 'edge', { reverse: true })).toThrow(LockedEditError);
+    expect(page.connectors[0]?.source.nodeId).toBe('a');
+    expect(page.connectors[0]?.target.nodeId).toBe('b');
+  });
+
+  it('still allows ordinary appearance patches on a relation whose endpoint is locked', () => {
+    const page = createTestDocument({
+      nodes: [
+        createTestNode('locked', { content: { sectionLocked: true } }),
+        createTestNode('free'),
+      ],
+      connectors: [createTestConnector('edge', 'locked', 'free')],
+    }).pages[0];
+
+    const command = buildStyleConnectorCommand(page, 'edge', { color: '#ef4444' })!;
+    expect(command.after.appearance.stroke).toBe('#ef4444');
+    expect(command.after.source.nodeId).toBe('locked');
+    expect(command.after.target.nodeId).toBe('free');
   });
 });

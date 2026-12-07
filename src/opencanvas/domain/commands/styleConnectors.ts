@@ -2,6 +2,7 @@ import type { SetConnectorCommand } from './types';
 import type { ConnectorRouteKind, ScenePage } from '../document/types';
 import type { JsonObject, JsonValue } from '../document/json';
 import { areStructurallyEqual } from './equality';
+import { assertConnectorReverseAllowed } from '../scene/lockGuard';
 
 export type ConnectorMarkerEnd = 'none' | 'arrow' | 'dot' | 'cross' | 'diamond';
 export type ConnectorDashStyle = 'solid' | 'dashed' | 'dotted';
@@ -67,6 +68,7 @@ export function buildStyleConnectorCommand(
 ): SetConnectorCommand | null {
   const before = page.connectors.find((connector) => connector.id === connectorId);
   if (!before) throw new RangeError(`Connector "${connectorId}" was not found.`);
+  if (patch.reverse) assertConnectorReverseAllowed(page, before);
   const appearance = connectorAppearanceWithPatch(before.appearance, patch);
   let after = patch.route !== undefined && patch.route !== before.route.kind
     ? {

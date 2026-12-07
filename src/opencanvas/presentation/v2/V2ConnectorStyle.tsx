@@ -10,6 +10,7 @@ import {
   type ConnectorMarkerEnd,
   type ConnectorStylePatch,
 } from '../../domain/commands/styleConnectors';
+import { LockedEditError, type LockedEditBlock } from '../../domain/scene/lockGuard';
 import { STYLE_LIMITS } from '../../domain/nodes/nodeStyle';
 import { Button, Icon, NumberField, Segmented } from '../design-system';
 import { INK_PRESETS, PALETTE_LABELS } from '../../domain/nodes/nodePalette';
@@ -21,6 +22,8 @@ interface V2ConnectorStyleProps {
   readonly commit: (command: DocumentCommand) => void;
   /** Sticky defaults for the next connector. */
   readonly onCommitted: (patch: ConnectorStylePatch) => void;
+  /** A structural patch was refused because the relation or an endpoint is locked. */
+  readonly onLockedEdit?: (blocked: readonly LockedEditBlock[]) => void;
 }
 
 type Panel = 'line' | 'ends' | 'label';
@@ -68,7 +71,7 @@ function dashValue(dash: readonly number[]): ConnectorDashStyle {
   return dash[0] <= 2 ? 'dotted' : 'dashed';
 }
 
-export function V2ConnectorStyle({ page, connectorId, commit, onCommitted }: V2ConnectorStyleProps): React.JSX.Element | null {
+export function V2ConnectorStyle({ page, connectorId, commit, onCommitted, onLockedEdit }: V2ConnectorStyleProps): React.JSX.Element | null {
   const [open, setOpen] = useState<Panel | null>(null);
   const connector = page.connectors.find((candidate) => candidate.id === connectorId);
   if (!connector) return null;
@@ -77,7 +80,16 @@ export function V2ConnectorStyle({ page, connectorId, commit, onCommitted }: V2C
   const route: RouteChoice = connector.route.kind;
 
   function apply(patch: ConnectorStylePatch): void {
-    const command = buildStyleConnectorCommand(page, connectorId, patch);
+    let command: ReturnType<typeof buildStyleConnectorCommand>;
+    try {
+      command = buildStyleConnectorCommand(page, connectorId, patch);
+    } catch (error) {
+      if (error instanceof LockedEditError) {
+        onLockedEdit?.(error.blocked);
+        return;
+      }
+      throw error;
+    }
     if (command) commit(command);
     const { reverse: _reverse, route: _route, ...sticky } = patch;
     if (Object.keys(sticky).length) onCommitted(sticky);

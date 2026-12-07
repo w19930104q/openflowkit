@@ -29,7 +29,7 @@ function setup(nodeIds: readonly string[]) {
     commit, pageRef: { current: page }, selectionRef: { current: replaceSelection(nodeIds) }, selectedConnectorIds: [],
     mintId: (prefix) => `${prefix}-${++minted}`, readOnly: false, applySelection, applyConnectorSelection, announce, notify,
   }));
-  return { actions: result.current, commit, announce, notify, applySelection, applyConnectorSelection };
+  return { actions: result.current, document, page, commit, announce, notify, applySelection, applyConnectorSelection };
 }
 
 const excalidraw = (elements: readonly object[]) => JSON.stringify({ type: 'excalidraw/clipboard', files: {}, elements });
@@ -180,6 +180,23 @@ describe('useV2EditActions delete', () => {
     const t = setup(['a']);
     t.actions.deleteSelection();
     expect(t.announce).toHaveBeenCalledWith('Selection deleted.');
+  });
+
+  it('reports locked objects in a mixed delete, commits nothing, and keeps the selection', () => {
+    const t = setup(['a', 'b']);
+    Object.assign(t.page.nodes[1]!.content, { sectionLocked: true });
+
+    t.actions.deleteSelection();
+
+    expect(t.commit).not.toHaveBeenCalled();
+    expect(t.applySelection).not.toHaveBeenCalled();
+    expect(t.notify).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'locked-edit-blocked',
+      tone: 'danger',
+      title: 'Locked object is protected',
+      description: expect.stringContaining('b'),
+    }));
+    expect(t.page.nodes).toHaveLength(2);
   });
 });
 

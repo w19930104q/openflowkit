@@ -32,13 +32,14 @@ interface EditorEditingInput {
   readonly focusCanvas: () => void;
   readonly setAnnouncement: (message: string) => void;
   readonly pushToast: (toast: ToastItem) => void;
+  readonly dismissToast: (toastId: string) => void;
   /** Set by the page once its architecture actions exist (a model element renames through them). */
   readonly architectureActionsRef: MutableRefObject<ReturnType<typeof useV2ArchitectureActions> | null>;
 }
 
 /** Editing what is selected: shape and connector labels, and the clipboard-and-arrange actions. */
 export function useV2EditorEditing(i: EditorEditingInput) {
-  const { session, page, pageRef, hostRef, camera, selectionRef, selectedConnectorId, selectedConnectorIds, applySelection, applyConnectorSelection, commit, writable, editLocked, focusCanvas, setAnnouncement, pushToast, architectureActionsRef } = i;
+  const { session, page, pageRef, hostRef, camera, selectionRef, selectedConnectorId, selectedConnectorIds, applySelection, applyConnectorSelection, commit, writable, editLocked, focusCanvas, setAnnouncement, pushToast, dismissToast, architectureActionsRef } = i;
   const labelEditing = useV2LabelEditing({
     hostRef,
     page,
@@ -80,6 +81,7 @@ export function useV2EditorEditing(i: EditorEditingInput) {
     applyConnectorSelection,
     announce: setAnnouncement,
     notify: pushToast,
+    dismissToast,
     viewWorldBounds: () => {
       const host = hostRef.current;
       return host ? visibleWorldBounds(camera.cameraRef.current, host.getViewportSize()) : null;

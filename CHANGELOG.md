@@ -9,6 +9,10 @@ separately; its changes are listed under *For developers* in each release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Locking now protects structure and relationships.** A mixed Delete is refused as one batch when any selected node is protected by its own lock, an ancestor group/section, or a locked layer; the rejection names the blocked objects. Reversing a connector attached to a locked endpoint or a locked connection is also refused. Unlock the protecting row in **Layers** and retry; undo/redo preserves lock state added after an edit.
+
 ## [2.2.0] — 2026-11-07
 
 ### Highlights

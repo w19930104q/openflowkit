@@ -31,7 +31,10 @@ import {
   buildReorderCommand,
   buildToggleLockCommand,
 } from '../../domain/commands/sceneEdits';
+import { buildStyleConnectorCommand } from '../../domain/commands/styleConnectors';
+import { LockedEditError, type LockedEditBlock } from '../../domain/scene/lockGuard';
 import { isModelPlacement } from '../../application/dsl/architectureCommands';
+import { lockedEditToast } from './lockedEditFeedback';
 
 const CLIPBOARD_FORMAT = 'openflowkit.selection';
 
@@ -76,6 +79,8 @@ interface V2EditActionsOptions {
   readonly announce: (message: string) => void;
   /** A toast: what a paste couldn't do, or what didn't come across from Excalidraw. */
   readonly notify: (toast: ToastItem) => void;
+  /** Dismisses a prior lock rejection after the retry succeeds. */
+  readonly dismissToast?: (toastId: string) => void;
   /** The canvas's visible world area: a paste whose spot is out of it lands in its middle. */
   readonly viewWorldBounds?: () => Bounds2d | null;
 }
@@ -96,16 +101,52 @@ export function useV2EditActions(options: V2EditActionsOptions) {
     return page && !readOnly ? page : null;
   };
 
+  const reportLockedBlocks = (page: ScenePage, blocked: readonly LockedEditBlock[]): void => {
+    const toast = lockedEditToast(page, blocked);
+    options.notify(toast);
+    options.announce(`${toast.title}. ${toast.description ?? ''}`);
+  };
+
   // On a C4 view a deleted placement is only unplaced: the model keeps the element.
-  const deleteSelection = () => {
+  const deleteSelectionByIds = (nodeIds: readonly string[], connectorIds: readonly string[]): boolean => {
     const page = editablePage();
-    const { nodeIds } = selectionRef.current;
-    if (!page || (nodeIds.length === 0 && selectedConnectorIds.length === 0)) return;
+    if (!page || (nodeIds.length === 0 && connectorIds.length === 0)) return false;
     const unplaced = page.nodes.some((node) => nodeIds.includes(node.id) && isModelPlacement(node));
-    options.commit(buildDeleteSelectionCommand(page, nodeIds, connectorIds()));
+    let command: ReturnType<typeof buildDeleteSelectionCommand>;
+    try {
+      command = buildDeleteSelectionCommand(page, nodeIds, connectorIds);
+    } catch (error) {
+      if (error instanceof LockedEditError) {
+        reportLockedBlocks(page, error.blocked);
+        return false;
+      }
+      throw error;
+    }
+    options.commit(command);
     options.applySelection(clearSelection());
     options.applyConnectorSelection([]);
+    options.dismissToast?.('locked-edit-blocked');
     options.announce(unplaced ? 'Deleted. Model elements were unplaced from this view. The model keeps them.' : 'Selection deleted.');
+    return true;
+  };
+
+  const deleteSelection = () => {
+    deleteSelectionByIds(selectionRef.current.nodeIds, connectorIds());
+  };
+
+  const reverseConnector = (connectorId: string): void => {
+    const page = editablePage();
+    if (!page) return;
+    try {
+      const command = buildStyleConnectorCommand(page, connectorId, { reverse: true });
+      if (command) options.commit(command);
+    } catch (error) {
+      if (error instanceof LockedEditError) {
+        reportLockedBlocks(page, error.blocked);
+        return;
+      }
+      throw error;
+    }
   };
 
   const duplicateSelection = () => {
@@ -308,7 +349,7 @@ export function useV2EditActions(options: V2EditActionsOptions) {
   };
 
   return {
-    deleteSelection, duplicateSelection, nudgeSelection, reorderSelection, toggleLock,
+    deleteSelection, deleteSelectionByIds, reverseConnector, duplicateSelection, nudgeSelection, reorderSelection, toggleLock,
     alignSelection, distributeSelection, flipSelection,
     copySelection, cutSelection, pasteShapes, pasteKeyPressed, pasteEventArrived, hasClipboard, copyStyle, pasteStyle, toggleTextStyle,
     groupSelection, wrapInSection, ungroupSelection, canUngroup, selectionLocked,

@@ -80,6 +80,7 @@ interface EditorCanvasProps {
   readonly openChartData: (nodeId: string) => boolean;
   readonly editBox: (nodeId: string) => void;
   readonly setModelPanelOnStart: (on: boolean) => void;
+  readonly onLockedEdit?: HostProps['onLockedEdit'];
 }
 
 /** The canvas and what Map draws over it: the repo overlay, the agent's cursor, the start, empty and error screens. */
@@ -117,6 +118,7 @@ export function V2EditorCanvas(p: EditorCanvasProps): React.JSX.Element {
       backgroundColor={Number.parseInt(p.canvasColor.slice(1), 16)}
       readOnly={p.editLocked}
       onContextMenu={p.setContextMenu}
+      onLockedEdit={p.onLockedEdit}
     >
       {repoSource && map.active ? <V2RepoMapOverlay source={repoSource} map={p.repo.state} links={map.links}
         onOpenDrawing={p.repoDrawing ? () => { p.openDrawingRef.current(); } : undefined} /> : null}

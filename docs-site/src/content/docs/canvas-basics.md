@@ -54,7 +54,7 @@ while you drag. Hold `⌘`/`Ctrl` during a drag to bypass snapping. Grid and sna
 | `]` / `[` (or `⌘Alt + ]` / `⌘Alt + [`) | Bring to front / send to back |
 | `⌘G` / `⌘Shift + G` | Group / ungroup |
 | `⌘Alt + G` | Wrap in a section |
-| `⌘L` | Lock / unlock (locked shapes ignore moves, resizes and style changes) |
+| `⌘L` | Lock / unlock (locked objects ignore moves, resizes and style changes; structure edits are refused) |
 | `⌘Z` / `⌘Shift + Z` (or `⌘Y`) | Undo / redo |
 
 Bold, italic and underline toggles (`⌘B`, `⌘I`, `⌘U`) apply to the labels of the selected
@@ -108,7 +108,8 @@ kept in this browser. Picking the Comment tool never opens or closes the panel.
   selects and brings its shape into view; double-click or `F2` renames it; its menu duplicates,
   reorders and deletes. Drag a row to reorder it, or onto a frame or section to move the shape in
   (it stays where it is on the canvas); `Esc` cancels the drag. A hidden object is dimmed and cannot
-  be selected or dragged until it is shown; locked ones do not drag.
+  be selected or dragged until it is shown; locked ones do not drag. Locking a group or section also
+  protects every descendant, and a locked layer protects every object on it.
 - **Pages** live in the document bar: add, rename, duplicate, reorder, delete.
 - **Groups** wrap a selection in a container; containers clip their children and move as one.
 - **Frames** are what generated diagrams live in; each page can hold several diagrams.
@@ -132,9 +133,13 @@ opens the context menu. The chrome itself is desktop-sized; there is no separate
   z-order; there is no separate layer system to create or rename.
 - **No rulers, guides or coordinates panel.** Snapping and alignment guides are the geometry
   tools.
-- **Lock is not delete protection.** A locked shape ignores moves, resizes, restyling,
-  aligning and shape, icon and chart changes, and stays selectable so you can unlock it. It
-  can still be deleted.
+- **Lock protects structure and relationships.** A locked node, a descendant of a locked group or
+  section, or an object on a locked layer cannot be deleted as part of a mixed selection or batch.
+  The operation is refused as one transaction and the notification names the blocked objects. A
+  relationship attached to a locked endpoint cannot be reversed from the connector style bar or its
+  menu. Locked objects remain selectable so you can unlock them in **Layers**; unlock the exact row
+  supplying the protection (for an inherited lock, the ancestor group or locked layer), then retry.
+  Locked shapes still ignore moves, resizes, restyling, aligning and shape, icon and chart changes.
 
 ## Where to go next
 

@@ -110,7 +110,7 @@ export function V2ContextMenu(props: V2ContextMenuProps): React.JSX.Element | nu
                   </MenuItem>
                 ))}
             </MenuSubmenu>
-            <MenuItem onSelect={() => { const c = buildStyleConnectorCommand(props.page, target.id, { reverse: true }); if (c) props.commit(c); }} disabled={!edit}>
+            <MenuItem onSelect={() => actions.reverseConnector(target.id)} disabled={!edit}>
               Reverse direction
             </MenuItem>
             <MenuSeparator />

@@ -32,9 +32,7 @@ smoke the MCP Worker, push `mcp-vX.Y.Z` (registry), then the app tag `vX.Y.Z` (i
 - Translucent `#rrggbbaa` fills count as opaque for label ink; off-screen comment pins are culled (out of Tab order).
 
 ## Next
-- Small follow-ups from the 11-07 review: the code panel's palette picker ignores an `appearance:` line in the text;
-  the custom picker could save `#rrggbb` when alpha is ff; CLI `--page` → `start_thread` `pageId`; #104's IME
-  `composing()` in six other text fields; comment shortcuts missing from `keyboard-shortcuts.md`; an open comment card
-  in its own layer (it lifts every pin above the toolbars now); `add_shape.kind` errors say only "Invalid input".
-- Unconfirmed since 10-14: D1 migration 0004 applied before the share Worker deploy; origin check on `/e`.
+- @codex 2026-12-08: lock semantics now guard mixed delete and connector reverse across own/ancestor/layer locks, with named rejection, unit/history tests and `e2e/lock-protection.spec.ts` reload check (green).
+- Small follow-ups from the 11-07 review: code palette `appearance:`; custom picker alpha `ff`; CLI `--page` → `start_thread`; #104 IME `composing()` in six fields; comment shortcuts doc; comment card own layer; `add_shape.kind` errors.
+- Unconfirmed since 10-14: D1 migration 0004 before share Worker deploy; origin check on `/e`.
 - After launch: npm trusted publishing, owner click-through (`npm run e2e:headed` first).

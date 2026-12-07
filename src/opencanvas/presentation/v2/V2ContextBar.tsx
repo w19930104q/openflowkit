@@ -7,6 +7,7 @@ import { V2NodeStylePanels } from './V2NodeStyle';
 import { V2ArrangeControls } from './V2ArrangeControls';
 import { V2ConnectorStyle } from './V2ConnectorStyle';
 import type { ConnectorStylePatch } from '../../domain/commands/styleConnectors';
+import type { LockedEditBlock } from '../../domain/scene/lockGuard';
 import { connectorSource, relationSourceLabel, safeHttpsUrl } from '../../../dsl/model/relationSource';
 import { IconDots, IconExternalLink, IconLayoutSidebarRight, IconTable, IconZoomIn } from '@tabler/icons-react';
 import { Button, ContextBar, ContextGroup, Icon, IconButton, Tooltip } from '../design-system';
@@ -23,6 +24,7 @@ interface V2ContextBarProps {
   readonly onRemoveIcons: () => void;
   readonly onSetIcon: (icon: IconChoice) => void;
   readonly onConnectorStyleCommitted: (patch: ConnectorStylePatch) => void;
+  readonly onLockedEdit?: (blocked: readonly LockedEditBlock[]) => void;
   readonly style: React.CSSProperties;
   /** The selection's screen bounds: style popovers keep clear of them. */
   readonly selection: DOMRect;
@@ -131,7 +133,7 @@ export function V2ContextBar(props: V2ContextBarProps): React.JSX.Element {
         onDoubleClick={(event) => event.stopPropagation()}>
         <ContextGroup label="Appearance">
           <V2ConnectorStyle page={props.page} connectorId={connectorId} commit={props.commit}
-            onCommitted={props.onConnectorStyleCommitted} />
+            onCommitted={props.onConnectorStyleCommitted} onLockedEdit={props.onLockedEdit} />
         </ContextGroup>
         {source ? (
           <ContextGroup label="Source">

@@ -41,6 +41,7 @@ import type { ContextMenuTarget } from './V2ContextMenu';
 import { useV2Pointer } from './useV2Pointer';
 import type { StylePresets, V2GestureApi } from './v2PointerGestures';
 import { connectorAppearanceWithPatch } from '../../domain/commands/styleConnectors';
+import type { LockedEditBlock } from '../../domain/scene/lockGuard';
 import type { V2Tool } from './V2CreationToolbar';
 import type { V2ToolConfig } from './v2ToolCatalog';
 import './openCanvasTextEditorOverlay.css';
@@ -116,6 +117,8 @@ interface V2CanvasHostProps {
   readonly showGrid: boolean;
   /** Right-click: the host has already selected the target; the page shows the menu. */
   readonly onContextMenu: (target: ContextMenuTarget) => void;
+  /** A style-bar structural edit hit a lock guard; the page owns the notification. */
+  readonly onLockedEdit?: (blocked: readonly LockedEditBlock[]) => void;
 }
 
 export function V2CanvasHost(props: V2CanvasHostProps): React.JSX.Element {
@@ -424,6 +427,7 @@ export function V2CanvasHost(props: V2CanvasHostProps): React.JSX.Element {
           nodeIds={props.selection.nodeIds}
           connectorId={props.selectedConnectorId}
           commit={props.commit}
+            onLockedEdit={props.onLockedEdit}
           onStylePreview={(patch) => {
             if (!patch) { props.hostRef.current?.setTransformPreview(null); return; }
             const snapshot = createTransformSnapshot(props.page, props.selection.nodeIds);

@@ -68,6 +68,7 @@ import { imageFiles } from './v2EditorUtil';
 import { connectorWithRelation } from './v2ConnectorRelation';
 import { downloadTextFile } from './v2Export';
 import { landingDirectionOf, zoomedToReadToast } from './v2Landing';
+import { lockedEditToast } from './lockedEditFeedback';
 import { scheduleV2Thumbnail } from './v2Thumbnail';
 import type { DocumentCommand } from '../../domain/commands/types';
 import './v2EditorPage.css';
@@ -250,7 +251,7 @@ export function V2EditorPage({ shared }: { readonly shared?: V2SharedView } = {}
   useEffect(() => { readOnlyRef.current = editLocked; }, [editLocked]);
   const { labelEditing, openEditor, connectorLabel, editActions } = useV2EditorEditing({
     session, page, pageRef, hostRef, camera, selectionRef, selectedConnectorId, selectedConnectorIds, applySelection, applyConnectorSelection, selectNodes,
-    commit, writable, editLocked, focusCanvas, setAnnouncement, pushToast, architectureActionsRef,
+    commit, writable, editLocked, focusCanvas, setAnnouncement, pushToast, dismissToast, architectureActionsRef,
   });
   useV2VisibleSelection(page, selection, applySelection);
   useV2StartIntent({
@@ -435,7 +436,11 @@ export function V2EditorPage({ shared }: { readonly shared?: V2SharedView } = {}
               canvasColor={canvasColor} showGrid={preferences.showGrid} snapToGrid={preferences.snapToGrid} drawCommit={drawCommit}
               applySelection={applySelection} applyConnectorSelection={applyConnectorSelection} openEditor={openEditor} setTool={setTool}
               setContextMenu={setContextMenu} setRendererStatus={setRendererStatus} extendConnectorCommand={extendConnectorCommand}
-              openChartData={openChartData} editBox={editBox} setModelPanelOnStart={setModelPanelOnStart} />
+              openChartData={openChartData} editBox={editBox} setModelPanelOnStart={setModelPanelOnStart}
+              onLockedEdit={(blocked) => {
+                const lockedPage = viewPage ?? page;
+                if (lockedPage) pushToast(lockedEditToast(lockedPage, blocked));
+              }} />
             <V2EditorContextMenu
               target={contextMenu} page={page} viewPage={viewPage ?? page} selection={selection} selectionRef={selectionRef} selectionApi={selectionApi}
               selectedNode={selectedNode} selectedElementId={selectedElementId} editLocked={editLocked} docReadOnly={docReadOnly}
@@ -472,7 +477,8 @@ export function V2EditorPage({ shared }: { readonly shared?: V2SharedView } = {}
               selectedConnectorIds={selectedConnectorIds} editLocked={editLocked} docReadOnly={docReadOnly} commit={commit}
               applySelection={applySelection} applyConnectorSelection={applyConnectorSelection} selectNodes={selectNodes} openEditor={openEditor}
               setContextMenu={setContextMenu} camera={camera} architectureActions={architectureActions} agents={agents} proposal={proposal}
-              pushToast={pushToast} focusCanvas={focusCanvas} />
+              pushToast={pushToast} focusCanvas={focusCanvas}
+              deleteNode={(nodeId) => editActions.deleteSelectionByIds([nodeId], [])} />
             <ToastRegion items={toasts} onDismiss={dismissToast} />
             <p className="sr-only" aria-live="polite">{announcement || `Revision ${session.revision}.`}</p>
             {cover !== 'gone' ? <BrandLoader screen cover leaving={cover === 'leaving'} ground={canvasColor} label="Opening the diagram" /> : null}

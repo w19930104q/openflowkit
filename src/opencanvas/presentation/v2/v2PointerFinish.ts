@@ -6,6 +6,7 @@ import { snapToAngle } from '../../domain/geometry/point';
 import { createTransformCommand, transformBefore } from '../../domain/transforms/transformSelection';
 import { reparentByPosition } from '../../domain/transforms/containment';
 import { refitGroups } from '../../domain/commands/groupNodes';
+import { buildNodeStateMap } from '../../domain/scene/nodeState';
 import type { PixiRendererHost } from '../../infrastructure/pixi/PixiRendererHost';
 import { boundsBetween, selectionAfterClick, transformLabel, updateTransformOperation } from './pointerOperations';
 import { connectorEditLabel, updateConnectorOperation } from './v2ConnectorOperations';
@@ -118,7 +119,12 @@ function finishInk(operation: Op<'ink'>, opts: V2PointerOptions, host: PixiRende
 }
 
 function finishErase(operation: Op<'erase'>, opts: V2PointerOptions): void {
-  const command = buildEraseCommand(operation);
+  // The eraser crosses strokes geometrically; protection is effective lock state,
+  // including a locked layer or ancestor group. Locked strokes stay untouched.
+  const states = buildNodeStateMap(operation.page);
+  const removed = new Set([...operation.removed].filter((nodeId) => !states.get(nodeId)?.locked));
+  if (removed.size === 0) return;
+  const command = buildEraseCommand({ ...operation, removed });
   if (command) {
     opts.applyConnectorSelection([]);
     opts.applySelection(clearSelection());
